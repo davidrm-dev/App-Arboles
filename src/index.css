@@ -1,0 +1,19 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+body { 
+  margin: 0; 
+  background-color: #0a0a0a; 
+  color: white; 
+}
+
+/* 1. Corrección Visual Crítica (react-d3-tree) */
+.rd3t-link {
+  stroke: #60A5FA !important; /* Azul claro brillante para máximo contraste en fondo oscuro */
+  stroke-width: 3px !important;
+}
+
+path.rd3t-link {
+  fill: none !important;
+}
