@@ -1,3 +1,10 @@
+import {
+  normalizeSymbolList,
+  parseProductions,
+  validateGrammarDefinition,
+  validateWordAlphabet,
+} from './utils/grammarUtils';
+
 /**
  * Clase GrammarEngine
  * Motor lógico que encapsula el parseo de gramáticas formales,
@@ -13,65 +20,16 @@ export default class GrammarEngine {
    * @param {string} productionsStr - Reglas de producción en formato "V -> a | b".
    */
   constructor(terminals, nonTerminals, startSymbol, productionsStr) {
-    // Parseo de los conjuntos, eliminando espacios vacíos
-    this.V = nonTerminals.split(',').map(s => s.trim()).filter(Boolean);
-    this.Sigma = terminals.split(',').map(s => s.trim()).filter(Boolean);
+    // Guardamos los 4 componentes de la gramática de forma limpia
+    this.Sigma = normalizeSymbolList(terminals);
+    this.V = normalizeSymbolList(nonTerminals);
     this.S = startSymbol.trim();
-    this.P = this.parseProductions(productionsStr);
+    this.P = parseProductions(productionsStr);
 
-    this.validateGrammar();
-  }
-
-  /**
-   * Verifica la integridad de la gramática ingresada según los requisitos:
-   * - Terminales >= 2
-   * - No Terminales >= 3
-   * - Producciones >= 3
-   */
-  validateGrammar() {
-    if (this.Sigma.length < 1) {
-      throw new Error(`Requisito no cumplido: Se requiere al menos 1 símbolo terminal.`);
+    const grammarError = validateGrammarDefinition(this.Sigma, this.V, this.S, this.P);
+    if (grammarError) {
+      throw new Error(grammarError);
     }
-    if (this.V.length < 1) {
-      throw new Error(`Requisito no cumplido: Se requiere al menos 1 símbolo No Terminal.`);
-    }
-    if (!this.V.includes(this.S)) {
-      throw new Error(`El símbolo inicial '${this.S}' debe pertenecer al conjunto de No Terminales (V).`);
-    }
-    
-    // Contar el total de derivaciones individuales (ej: S -> a | b cuenta como 2)
-    let totalProductions = 0;
-    for (const key in this.P) {
-      totalProductions += this.P[key].length;
-    }
-    if (totalProductions < 1) {
-      throw new Error(`Requisito no cumplido: Se requiere al menos 1 producción.`);
-    }
-  }
-
-  /**
-   * Parsea el texto de producciones en un diccionario.
-   * @param {string} str - Texto multilínea con producciones.
-   * @returns {Object} - Diccionario { V: ['derivacion1', 'derivacion2'] }
-   */
-  parseProductions(str) {
-    const rules = {};
-    const lines = str.split('\n');
-
-    for (const line of lines) {
-      if (!line.includes('->')) continue;
-      const [left, right] = line.split('->').map(s => s.trim());
-      if (!left || !right) continue;
-
-      const options = right.split('|').map(s => s.trim()).filter(s => s !== '');
-      
-      // Reconocer e, epsilon o λ como cadena vacía (producción nula)
-      const processedOptions = options.map(opt => (opt === 'e' || opt === 'epsilon' || opt === 'λ') ? '' : opt);
-      
-      if (!rules[left]) rules[left] = [];
-      rules[left].push(...processedOptions);
-    }
-    return rules;
   }
 
   /**
@@ -83,36 +41,38 @@ export default class GrammarEngine {
    * @returns {Object} - Estructura jerárquica para react-d3-tree.
    */
   buildParticularTree(derivationSteps) {
-    const root = { name: this.S };
-    
-    // Función recursiva para buscar la primera hoja No Terminal (de izquierda a derecha)
-    const findFirstNonTerminalLeaf = (node) => {
-      // Si es hoja
+    const raiz = { name: this.S };
+
+    const buscarPrimeraHojaNoTerminal = (node) => {
       if (!node.children || node.children.length === 0) {
         return this.V.includes(node.name) ? node : null;
       }
-      // Si tiene hijos, buscar en orden (izquierda a derecha)
-      for (let child of node.children) {
-        const found = findFirstNonTerminalLeaf(child);
-        if (found) return found;
+
+      for (let i = 0; i < node.children.length; i++) {
+        const encontrado = buscarPrimeraHojaNoTerminal(node.children[i]);
+        if (encontrado) return encontrado;
       }
+
       return null;
     };
 
-    // Aplicar cada paso de la derivación construyendo el árbol hacia abajo
-    for (const step of derivationSteps) {
-      const targetNode = findFirstNonTerminalLeaf(root);
-      if (targetNode && targetNode.name === step.variable) {
-        if (step.replacement === '') {
-          targetNode.children = [{ name: 'λ' }];
-        } else {
-          // Descomponer el string de reemplazo en nodos hijos
-          targetNode.children = step.replacement.split('').map(char => ({ name: char }));
+    for (let i = 0; i < derivationSteps.length; i++) {
+      const step = derivationSteps[i];
+      const nodoObjetivo = buscarPrimeraHojaNoTerminal(raiz);
+      if (!nodoObjetivo || nodoObjetivo.name !== step.variable) continue;
+
+      if (step.replacement === '') {
+        nodoObjetivo.children = [{ name: 'λ' }];
+      } else {
+        const hijosNuevos = [];
+        for (let j = 0; j < step.replacement.length; j++) {
+          hijosNuevos.push({ name: step.replacement[j] });
         }
+        nodoObjetivo.children = hijosNuevos;
       }
     }
-    
-    return root;
+
+    return raiz;
   }
 
   /**
@@ -123,32 +83,53 @@ export default class GrammarEngine {
    * @returns {Object} - { isValid, sequenceLog (strings), steps (objetos), error }
    */
   validateWordBFS(word) {
-    // La cola guarda el estado actual del string y el historial de pasos para llegar a él
-    const queue = [ { currentStr: this.S, sequenceLog: [this.S], steps: [] } ];
-    const visited = new Set([this.S]);
-    const MAX_DEPTH = 15; // Profundidad máxima para prevenir stack overflows
+    const cleanedWord = word.trim();
+    if (!validateWordAlphabet(cleanedWord, this.Sigma)) {
+      return { isValid: false, sequenceLog: [], steps: [], error: 'La palabra contiene símbolos que no pertenecen al alfabeto Σ.' };
+    }
+
+    const cola = [{ currentStr: this.S, sequenceLog: [this.S], steps: [] }];
+    const visitados = new Set([this.S]);
+    const MAX_DEPTH = 15;
     const MAX_ITERATIONS = 50000;
     let iterations = 0;
 
-    while (queue.length > 0) {
-      iterations++;
+    while (cola.length > 0) {
+      iterations += 1;
       if (iterations > MAX_ITERATIONS) {
-         return { isValid: false, sequenceLog: [], steps: [], error: "Límite de iteraciones excedido. La gramática genera demasiadas ramas (ambigua)." };
+        return {
+          isValid: false,
+          sequenceLog: [],
+          steps: [],
+          error: 'Límite de iteraciones excedido. La gramática genera demasiadas ramas (ambigua).',
+        };
       }
 
-      const { currentStr, sequenceLog, steps } = queue.shift();
-
-      if (currentStr === word) {
+      const { currentStr, sequenceLog, steps } = cola.shift();
+      if (currentStr === cleanedWord) {
         return { isValid: true, sequenceLog, steps };
       }
 
-      // Podar ramas: si la cadena tiene más terminales que la palabra objetivo, descartar rama.
-      const terminalsCount = currentStr.split('').filter(c => this.Sigma.includes(c)).length;
-      if (terminalsCount > word.length && !Object.values(this.P).some(arr => arr.includes(''))) {
-         continue;
+      let terminalsCount = 0;
+      for (let i = 0; i < currentStr.length; i++) {
+        if (this.Sigma.includes(currentStr[i])) {
+          terminalsCount += 1;
+        }
       }
 
-      // Derivación por la izquierda: buscar el primer No Terminal
+      let hasEpsilon = false;
+      const llavesProducciones = Object.keys(this.P);
+      for (let i = 0; i < llavesProducciones.length; i++) {
+        if (this.P[llavesProducciones[i]].includes('')) {
+          hasEpsilon = true;
+          break;
+        }
+      }
+
+      if (terminalsCount > cleanedWord.length && !hasEpsilon) {
+        continue;
+      }
+
       let firstVarIdx = -1;
       for (let i = 0; i < currentStr.length; i++) {
         if (this.V.includes(currentStr[i])) {
@@ -157,22 +138,23 @@ export default class GrammarEngine {
         }
       }
 
-      // Si solo hay terminales y no es igual a la palabra, la rama muere
       if (firstVarIdx === -1) continue;
 
-      const variableToReplace = currentStr[firstVarIdx];
-      const replacements = this.P[variableToReplace] || [];
+      const variableAReemplazar = currentStr[firstVarIdx];
+      const reemplazos = this.P[variableAReemplazar] || [];
 
-      for (const rep of replacements) {
-        const nextStr = currentStr.substring(0, firstVarIdx) + rep + currentStr.substring(firstVarIdx + 1);
-        
-        // Evitar ciclos estáticos y controlar profundidad
-        if (!visited.has(nextStr) && sequenceLog.length < MAX_DEPTH) {
-          visited.add(nextStr);
-          queue.push({ 
-            currentStr: nextStr, 
+      for (let i = 0; i < reemplazos.length; i++) {
+        const rep = reemplazos[i];
+        const left = currentStr.slice(0, firstVarIdx);
+        const right = currentStr.slice(firstVarIdx + 1);
+        const nextStr = left + rep + right;
+
+        if (!visitados.has(nextStr) && sequenceLog.length < MAX_DEPTH) {
+          visitados.add(nextStr);
+          cola.push({
+            currentStr: nextStr,
             sequenceLog: [...sequenceLog, nextStr],
-            steps: [...steps, { variable: variableToReplace, replacement: rep }] // Info clave para el Árbol Particular
+            steps: [...steps, { variable: variableAReemplazar, replacement: rep }],
           });
         }
       }
@@ -191,30 +173,32 @@ export default class GrammarEngine {
   generateGeneralTree(maxDepth = 4) {
     const buildNode = (symbol, currentDepth) => {
       const node = { name: symbol };
-      
-      // Casos base: Profundidad máxima, es terminal, o no tiene producciones
       if (currentDepth >= maxDepth || this.Sigma.includes(symbol) || !this.P[symbol]) {
         return node;
       }
 
-      node.children = [];
       const productions = this.P[symbol];
+      const children = [];
 
-      // Cada derivación es una rama nueva
-      for (const prod of productions) {
+      for (let i = 0; i < productions.length; i++) {
+        const prod = productions[i];
         const branchName = prod === '' ? 'λ' : prod;
         const prodNode = { name: branchName, children: [] };
-        
-        // Expandimos los no terminales dentro de la derivación
-        for (const char of prod) {
-           if (this.V.includes(char)) {
-             prodNode.children.push(buildNode(char, currentDepth + 1));
-           } else if (this.Sigma.includes(char)) {
-             prodNode.children.push({ name: char });
-           }
+
+        for (let j = 0; j < prod.length; j++) {
+          const char = prod[j];
+          if (this.V.includes(char)) {
+            prodNode.children.push(buildNode(char, currentDepth + 1));
+          } else if (this.Sigma.includes(char)) {
+            prodNode.children.push({ name: char });
+          }
         }
-        node.children.push(prodNode);
+
+        children.push(prodNode);
       }
+
+      node.children = children;
+
       return node;
     };
 
