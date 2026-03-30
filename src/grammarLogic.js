@@ -33,43 +33,49 @@ export default class GrammarEngine {
   }
 
   /**
-   * Reconstruye el Árbol de Derivación Particular.
-   * Dado que BFS usa Derivación por la Izquierda, siempre se reemplaza el 
-   * primer No Terminal disponible. Esto permite mapear la secuencia directamente al árbol.
+   * Reconstruye el Árbol de Derivación Particular mostrando la cadena completa en cada paso.
+   * Cada nodo representa la cadena resultante tras aplicar una producción.
+   * 
+   * Ejemplo: S -> aA -> aaA -> aaa
+   *        S
+   *        |
+   *       aA
+   *        |
+   *       aaA
+   *        |
+   *       aaa
    * 
    * @param {Array} derivationSteps - Arreglo de pasos detallados obtenidos en validateWordBFS.
    * @returns {Object} - Estructura jerárquica para react-d3-tree.
    */
   buildParticularTree(derivationSteps) {
-    const raiz = { name: this.S };
-
-    const buscarPrimeraHojaNoTerminal = (node) => {
-      if (!node.children || node.children.length === 0) {
-        return this.V.includes(node.name) ? node : null;
-      }
-
-      for (let i = 0; i < node.children.length; i++) {
-        const encontrado = buscarPrimeraHojaNoTerminal(node.children[i]);
-        if (encontrado) return encontrado;
-      }
-
-      return null;
-    };
+    // Reconstruir la secuencia completa de cadenas a partir de los pasos
+    let currentStr = this.S;
+    const raiz = { name: currentStr };
+    let nodoActual = raiz;
 
     for (let i = 0; i < derivationSteps.length; i++) {
       const step = derivationSteps[i];
-      const nodoObjetivo = buscarPrimeraHojaNoTerminal(raiz);
-      if (!nodoObjetivo || nodoObjetivo.name !== step.variable) continue;
 
-      if (step.replacement === '') {
-        nodoObjetivo.children = [{ name: 'λ' }];
-      } else {
-        const hijosNuevos = [];
-        for (let j = 0; j < step.replacement.length; j++) {
-          hijosNuevos.push({ name: step.replacement[j] });
+      // Buscar el primer no terminal en la cadena actual
+      let firstVarIdx = -1;
+      for (let j = 0; j < currentStr.length; j++) {
+        if (this.V.includes(currentStr[j])) {
+          firstVarIdx = j;
+          break;
         }
-        nodoObjetivo.children = hijosNuevos;
       }
+
+      if (firstVarIdx === -1) continue;
+
+      // Aplicar la sustitución
+      const left = currentStr.slice(0, firstVarIdx);
+      const right = currentStr.slice(firstVarIdx + 1);
+      currentStr = left + step.replacement + right;
+
+      const hijo = { name: currentStr || 'λ' };
+      nodoActual.children = [hijo];
+      nodoActual = hijo;
     }
 
     return raiz;
@@ -164,41 +170,63 @@ export default class GrammarEngine {
   }
 
   /**
-   * Genera el Árbol General mostrando todas las posibilidades de la gramática.
-   * Se limita por profundidad para evitar recursividad infinita en gramáticas cíclicas.
+   * Genera el Árbol General mostrando la cadena completa en cada paso de derivación.
+   * Cada nodo representa la cadena resultante tras aplicar una producción al primer No Terminal.
    * 
-   * @param {number} maxDepth - Profundidad máxima de renderizado (Requisito = Nivel 4)
+   * Ejemplo con S->aS|a:
+   *        S
+   *       / \
+   *      a   aS
+   *          / \
+   *        aa   aaS
+   *              / \
+   *           aaa   aaaS
+   * 
+   * @param {number} maxDepth - Profundidad máxima de niveles de derivación
    * @returns {Object} - Nodo raíz estructurado para d3-tree
    */
   generateGeneralTree(maxDepth = 4) {
-    const buildNode = (symbol, currentDepth) => {
-      const node = { name: symbol };
-      if (currentDepth >= maxDepth || this.Sigma.includes(symbol) || !this.P[symbol]) {
+    const buildNode = (currentStr, currentDepth) => {
+      const node = { name: currentStr || 'λ' };
+
+      // Condición de parada: profundidad máxima alcanzada o cadena sin no terminales
+      if (currentDepth >= maxDepth) {
         return node;
       }
 
-      const productions = this.P[symbol];
+      // Buscar el primer No Terminal en la cadena (derivación por la izquierda)
+      let firstVarIdx = -1;
+      for (let i = 0; i < currentStr.length; i++) {
+        if (this.V.includes(currentStr[i])) {
+          firstVarIdx = i;
+          break;
+        }
+      }
+
+      // Si no hay no terminales, es un nodo hoja (cadena completa de terminales)
+      if (firstVarIdx === -1) {
+        return node;
+      }
+
+      const variable = currentStr[firstVarIdx];
+      const productions = this.P[variable] || [];
+
+      // Si no hay producciones para esta variable, nodo hoja
+      if (productions.length === 0) {
+        return node;
+      }
+
       const children = [];
+      const left = currentStr.slice(0, firstVarIdx);
+      const right = currentStr.slice(firstVarIdx + 1);
 
       for (let i = 0; i < productions.length; i++) {
         const prod = productions[i];
-        const branchName = prod === '' ? 'λ' : prod;
-        const prodNode = { name: branchName, children: [] };
-
-        for (let j = 0; j < prod.length; j++) {
-          const char = prod[j];
-          if (this.V.includes(char)) {
-            prodNode.children.push(buildNode(char, currentDepth + 1));
-          } else if (this.Sigma.includes(char)) {
-            prodNode.children.push({ name: char });
-          }
-        }
-
-        children.push(prodNode);
+        const newStr = left + prod + right;
+        children.push(buildNode(newStr, currentDepth + 1));
       }
 
       node.children = children;
-
       return node;
     };
 

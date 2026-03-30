@@ -55,18 +55,35 @@ describe('GrammarEngine Logic and BFS Algorithm', () => {
       const result = engine.validateWordBFS('aaa');
       expect(result.isValid).toBe(true);
       const tree = engine.buildParticularTree(result.steps);
+      // Árbol particular muestra cadena completa en cada paso
       expect(tree.name).toBe('S');
       expect(tree.children).toBeDefined();
       expect(tree.children.length).toBeGreaterThan(0);
-      expect(tree.children[0]).toHaveProperty('name', 'a');
+      // Primer paso de derivación: S -> aS
+      expect(tree.children[0]).toHaveProperty('name', 'aS');
+      // Debe llegar hasta la hoja final 'aaa'
+      let node = tree;
+      while (node.children && node.children.length > 0) {
+        node = node.children[0];
+      }
+      expect(node.name).toBe('aaa');
     });
 
-    test('Generación de árbol general produce nodos esperados', () => {
+    test('Generación de árbol general muestra cadena completa en cada nodo', () => {
       const general = engine.generateGeneralTree(3);
+      // Raíz es 'S'
       expect(general).toHaveProperty('name', 'S');
       expect(general.children.length).toBeGreaterThan(0);
-      const hasEpsilon = general.children.some((child) => child.name === 'a');
-      expect(hasEpsilon).toBe(true);
+      // Hijos de S son las cadenas resultantes: 'a' y 'aS'
+      const childNames = general.children.map(c => c.name);
+      expect(childNames).toContain('a');
+      expect(childNames).toContain('aS');
+      // El hijo 'aS' debe tener sus propios hijos
+      const aSNode = general.children.find(c => c.name === 'aS');
+      expect(aSNode.children).toBeDefined();
+      const aSChildNames = aSNode.children.map(c => c.name);
+      expect(aSChildNames).toContain('aa');
+      expect(aSChildNames).toContain('aaS');
     });
   });
 

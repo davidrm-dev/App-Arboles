@@ -23,23 +23,26 @@ export default function TreeViewer({ activeTree, setActiveTree, particularTree, 
           orientation="vertical"
           pathFunc="step"
           translate={{ x: 400, y: 50 }}
-          nodeSize={{ x: 150, y: 80 }}
-          renderCustomNodeElement={(rd3tProps) => (
-            <g>
-              <circle r="22" fill="#111827" stroke="#FFD700" strokeWidth="3" />
-              <text
-                fill="#ffffff"
-                strokeWidth="0"
-                x="0"
-                y="6"
-                textAnchor="middle"
-                fontSize="18"
-                fontWeight="bold"
-              >
-                {rd3tProps.nodeDatum.name}
-              </text>
-            </g>
-          )}
+          nodeSize={{ x: 160, y: 90 }}
+          renderCustomNodeElement={(rd3tProps) => {
+            const isLeaf = !rd3tProps.nodeDatum.children || rd3tProps.nodeDatum.children.length === 0;
+            return (
+              <g>
+                <circle r="30" fill="#111827" stroke={isLeaf ? '#22c55e' : '#FFD700'} strokeWidth="3" />
+                <text
+                  fill="#ffffff"
+                  strokeWidth="0"
+                  x="0"
+                  y="6"
+                  textAnchor="middle"
+                  fontSize="16"
+                  fontWeight="bold"
+                >
+                  {rd3tProps.nodeDatum.name}
+                </text>
+              </g>
+            );
+          }}
         />
       </div>
     );
