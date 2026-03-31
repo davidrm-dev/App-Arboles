@@ -3,6 +3,7 @@ import GrammarEngine from './grammarLogic';
 import GrammarInputPanel from './components/GrammarInputPanel';
 import GrammarAnalysisPanel from './components/GrammarAnalysisPanel';
 import TreeViewer from './components/TreeViewer';
+import TestCasePanel from './components/TestCasePanel';
 import { normalizeSymbolList, isValidProductionLine } from './utils/grammarUtils';
 
 export default function App() {
@@ -74,6 +75,17 @@ export default function App() {
     }
   };
 
+  const handleLoadTestCase = (testCase) => {
+    setTerminals(testCase.terminals);
+    setNonTerminals(testCase.nonTerminals);
+    setStartSymbol(testCase.startSymbol);
+    setProductions(testCase.productions.join('\n'));
+    setWord(testCase.word);
+    setError('');
+    setResult(null);
+    setGeneralTree(null);
+  };
+
   return (
     <div className="min-h-screen bg-uptcBlack text-white p-6 font-sans">
       <header className="mb-6 pb-4 border-b border-uptcBorder flex items-center justify-between">
@@ -82,7 +94,9 @@ export default function App() {
         </div>
       </header>
 
-      <div className="grid grid-cols-1 xl:grid-cols-12 gap-6">
+      <TestCasePanel onLoadCase={handleLoadTestCase} />
+
+      <div className="grid grid-cols-1 xl:grid-cols-12 gap-6 mt-6">
         <section className="xl:col-span-4 flex flex-col gap-6">
           <GrammarInputPanel
             terminals={terminals}
